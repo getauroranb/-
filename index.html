@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#7c9cff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="纸悦收集台">
+<title>纸悦收集台 · 云端同步版</title>
+<!--
+  ============================================================
+  远程更新原理（给别人装“壳”，内容全部从这里实时拉取）：
+  1) 你改这个 html / 数据 json 推到 GitHub Pages → 别人打开自动拿到最新版
+  2) PWA 用户：后台自动检测新版本，弹“发现新版本”，点一下即更新
+  3) APK 用户：壳里本质就是加载本网址，你更新网址 = 所有 APK 内容更新
+  4) 只有改“壳本身”(图标/权限/启动页)才需重新打包 APK，内容更新永远不用
+  ============================================================
+-->
+<style>
+  :root{--bg:#0f1220;--card:#171a2b;--card2:#1e2240;--line:#2a2f4a;--txt:#e8eaf2;--sub:#9aa0c0;--accent:#7c9cff;--pink:#ff8fb1;--ok:#4be08a;--warn:#ffcc66;--danger:#ff7a7a;--chip:#242842}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#0f1220,#12152a);color:var(--txt);min-height:100vh;padding:16px}
+  header{max-width:1100px;margin:0 auto 14px}
+  h1{font-size:20px;margin:0 0 4px} h1 span{color:var(--pink)}
+  .sub{color:var(--sub);font-size:12.5px;line-height:1.6}
+  .wrap{max-width:1100px;margin:0 auto}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  input,select,textarea,button{font-family:inherit;font-size:13px;color:var(--txt);background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  button{cursor:pointer;background:var(--accent);color:#0f1220;border:none;font-weight:600;padding:8px 12px;border-radius:9px}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--sub)}
+  button.mini{padding:4px 8px;font-size:11.5px}
+  button.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+  .chip{padding:4px 9px;border-radius:20px;background:var(--chip);font-size:11.5px;color:var(--sub);border:1px solid var(--line)}
+  .chip.on{background:var(--accent);color:#0f1220;border-color:var(--accent)}
+  .tip{font-size:11.5px;color:var(--sub);line-height:1.7}.tip code{background:#0b0d18;padding:1px 5px;border-radius:4px;color:var(--pink)}
+  .stat{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:6px}.stat b{color:var(--accent);font-size:15px}
+  .field{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--sub)}
+  /* 更新提示条 */
+  #upBar{display:none;position:sticky;top:0;z-index:60;background:linear-gradient(90deg,#7c9cff,#ff8fb1);color:#0f1220;font-weight:600;font-size:13px;padding:10px 14px;border-radius:0 0 12px 12px;align-items:center;justify-content:space-between;box-shadow:0 4px 20px rgba(0,0,0,.3)}
+  #upBar button{background:#0f1220;color:#fff;padding:5px 12px;font-size:12px}
+  /* 版本徽标 */
+  .ver{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--sub);background:var(--chip);border:1px solid var(--line);padding:3px 9px;border-radius:20px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .dot.off{background:var(--warn)}
+  /* App 管理卡 */
+  .app{background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:11px;margin-top:9px;font-size:12px}
+  .app .t{font-weight:600;font-size:13px;margin-bottom:3px}
+  .app .m{color:var(--sub);font-size:11px;line-height:1.6;word-break:break-all}
+  .app .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  textarea{width:100%;min-height:80px;resize:vertical}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .tabs .chip{cursor:pointer}
+</style>
+</head>
+<body>
+
+<!-- 新版本提示条 -->
+<div id="upBar">
+  <span>🎉 发现新版本 <b id="upVer"></b>，点右侧立即更新</span>
+  <button onclick="applyUpdate()">立即更新</button>
+</div>
+
+<header>
+  <h1><span>纸悦Etsu_ko</span> 收集台 · 云端同步版</h1>
+  <div class="sub">
+    别人装一次（PWA 或 APK），以后你改云端内容，<b style="color:var(--ok)">所有人自动同步更新</b>，不用重新打包、不用重新下载。
+  </div>
+  <div style="margin-top:8px" class="row">
+    <span class="ver"><span class="dot" id="netDot"></span> <span id="netTxt">在线</span></span>
+    <span class="ver">📦 版本 <b id="curVer">1.0.0</b></span>
+    <span class="ver">☁️ 云端 <b id="cloudVer">检测中…</b></span>
+    <button class="mini ghost" onclick="checkUpdate(true)">🔄 检查更新</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- 分享 / 让别人下载 -->
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px">📤 让别人装你的 App</h3>
+    <div class="tip" style="margin-bottom:8px">
+      把下面网址发给别人 → 手机浏览器打开 → 点「安装到主屏」= 装好。<br>
+      以后你改云端，<b>他的 App 会自动更新</b>，无需重新发APK。
+    </div>
+    <div class="row">
+      <input id="siteUrl" style="flex:1;min-width:220px" value="" readonly>
+      <button onclick="copyUrl()">📋 复制链接</button>
+      <button class="ghost" onclick="openPwa()">⬇ 安装到主屏</button>
+      <button class="ghost" onclick="genApk()">📱 生成APK</button>
+    </div>
+  </div>
+
+  <!-- 管理台 -->
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px">📦 我的 App 管理台</h3>
+    <div class="tabs">
+      <span class="chip on" data-tab="apps">已生成App</span>
+      <span class="chip" data-tab="log">更新日志</span>
+      <span class="chip" data-tab="set">更新设置</span>
+    </div>
+
+    <!-- 已生成App -->
+    <div id="tab-apps">
+      <div class="row" style="margin-bottom:8px">
+        <button class="mini" onclick="addApp()">＋ 手动添加App记录</button>
+        <button class="mini ghost" onclick="exportApps()">⬇ 导出清单</button>
+        <span class="tip">打包/安装时会自动记录，也可手动加。</span>
+      </div>
+      <div id="appList"><div class="empty" style="text-align:center;color:var(--sub);padding:20px;font-size:12px">暂无记录，点上方添加或去生成APK</div></div>
+    </div>
+
+    <!-- 更新日志 -->
+    <div id="tab-log" style="display:none">
+      <div class="tip" style="margin-bottom:8px">每次远程更新自动记一条，别人也能看到你更新了啥。</div>
+      <div id="logList"></div>
+      <div class="row" style="margin-top:8px">
+        <input id="logTxt" placeholder="写一条更新说明，如：新增鸣潮爱弥斯套图" style="flex:1;min-width:200px">
+        <button class="mini" onclick="addLog()">发布更新</button>
+      </div>
+    </div>
+
+    <!-- 更新设置 -->
+    <div id="tab-set" style="display:none">
+      <div class="field" style="margin-bottom:10px">
+        <span>云端版本文件地址（version.json，可选）</span>
+        <input id="verUrl" placeholder="https://getauroranb.github.io/-/version.json" style="width:100%">
+      </div>
+      <div class="field" style="margin-bottom:10px">
+        <span>当前版本号（你每次改内容就+1，如 1.0.1）</span>
+        <input id="curVerInput" value="1.0.0" style="width:120px">
+      </div>
+      <label class="row" style="font-size:12px;color:var(--sub);gap:6px">
+        <input type="checkbox" id="autoChk" checked style="width:auto"> 打开时自动检查更新
+      </label>
+      <div class="tip" style="margin-top:8px">
+        进阶：在仓库建 <code>version.json</code>，内容 <code>{"version":"1.0.1","note":"更新说明"}</code>，
+        本页会自动对比并提示。不建也能用（内置对比）。
+      </div>
+      <button class="mini" style="margin-top:10px" onclick="saveSet()">保存设置</button>
+    </div>
+  </div>
+
+  <!-- 说明 -->
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px">🔄 远程更新怎么运作</h3>
+    <div class="tip">
+      <b>你（作者）</b>：改网页 → 推到 GitHub Pages（或改 version.json 版本号）<br>
+      <b>别人</b>：打开 App 时自动检测 → 有新版弹"立即更新" → 点一下即最新<br>
+      <b>APK 不用重打</b>：APK 只是壳，加载的本网址内容实时更新<br>
+      <b>PWA 零成本</b>：添加到主屏后，后台自动更新，几乎无感<br>
+      <br>
+      <span style="color:var(--pink)">只有改"壳本身"（图标/名称/权限/启动图）才需重新打包APK。</span>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ============ 基础：网址、版本、在线状态 ============ */
+const SITE = location.origin + location.pathname.replace(/[^\/]*$/,'');
+document.getElementById('siteUrl').value = SITE;
+let CUR_VER = localStorage.getItem('curVer') || '1.0.0';
+document.getElementById('curVer').textContent = CUR_VER;
+document.getElementById('curVerInput').value = CUR_VER;
+document.getElementById('verUrl').value = localStorage.getItem('verUrl') || (SITE+'version.json');
+
+function net(online){
+  document.getElementById('netDot').className = 'dot'+(online?'':' off');
+  document.getElementById('netTxt').textContent = online?'在线':'离线(用缓存)';
+}
+net(navigator.onLine);
+window.addEventListener('online',()=>{net(true);checkUpdate()});
+window.addEventListener('offline',()=>net(false));
+
+/* ============ 远程更新检测 ============ */
+async function checkUpdate(manual){
+  try{
+    const url = document.getElementById('verUrl').value || (SITE+'version.json');
+    const r = await fetch(url,{cache:'no-store'});
+    if(!r.ok) throw 0;
+    const data = await r.json();
+    const cloud = data.version || '0';
+    document.getElementById('cloudVer').textContent = cloud;
+    if(cloud && cloud!==CUR_VER){
+      document.getElementById('upVer').textContent = cloud+(data.note?'（'+data.note+'）':'');
+      document.getElementById('upBar').style.display='flex';
+    }else{
+      if(manual) toast('已是最新版本');
+      document.getElementById('upBar').style.display='none';
+    }
+  }catch(e){
+    document.getElementById('cloudVer').textContent='未配置';
+    if(manual) toast('未配置 version.json，跳过检测');
+  }
+}
+function applyUpdate(){
+  // 清缓存 + 重新注册 SW + 刷新
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.update()));
+  }
+  caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).finally(()=>{
+    location.reload(true);
+  });
+}
+function saveSet(){
+  const v=document.getElementById('curVerInput').value.trim();
+  const u=document.getElementById('verUrl').value.trim();
+  if(v){CUR_VER=v;localStorage.setItem('curVer',v);document.getElementById('curVer').textContent=v;}
+  localStorage.setItem('verUrl',u);
+  localStorage.setItem('autoChk',document.getElementById('autoChk').checked);
+  toast('设置已保存');checkUpdate();
+}
+document.getElementById('autoChk').checked = localStorage.getItem('autoChk')!=='false';
+if(localStorage.getItem('autoChk')!=='false') setTimeout(()=>checkUpdate(),1500);
+
+/* ============ 分享 / PWA / APK ============ */
+function copyUrl(){
+  navigator.clipboard.writeText(SITE).then(()=>toast('链接已复制，发给别人即可'));
+}
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;});
+function openPwa(){
+  if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(()=>deferredPrompt=null);}
+  else toast('请用浏览器菜单「添加到主屏幕」安装');
+}
+function genApk(){
+  const apps=JSON.parse(localStorage.getItem('myApps')||'[]');
+  apps.unshift({name:'纸悦收集台 APK',url:SITE,time:new Date().toLocaleString(),note:'点生成APK去打包站打包，壳加载本网址=内容自动更新',status:'待打包'});
+  localStorage.setItem('myApps',JSON.stringify(apps));
+  renderApps();
+  window.open('https://www.webintoapp.com/','_blank');
+  toast('已记录，去打包站贴网址 Build');
+}
+
+/* ============ App 管理台 ============ */
+function renderApps(){
+  const list=JSON.parse(localStorage.getItem('myApps')||'[]');
+  const el=document.getElementById('appList');
+  if(!list.length){el.innerHTML='<div style="text-align:center;color:var(--sub);padding:20px;font-size:12px">暂无记录</div>';return;}
+  el.innerHTML=list.map((a,i)=>`
+    <div class="app">
+      <div class="t">📱 ${esc(a.name)} <span class="chip" style="margin-left:6px">${esc(a.status||'已生成')}</span></div>
+      <div class="m">🔗 ${esc(a.url||'')}<br>🕒 ${esc(a.time||'')}${a.note?'<br>📝 '+esc(a.note):''}</div>
+      <div class="acts">
+        ${a.url?`<button class="mini" onclick="window.open('${esc(a.url)}')">🌐 打开</button>`:''}
+        <button class="mini ghost" onclick="repack(${i})">🔄 重新打包</button>
+        <button class="mini danger" onclick="delApp(${i})">🗑 删除</button>
+      </div>
+    </div>`).join('');
+}
+function addApp(){
+  const n=prompt('App名称（如：纸悦收集台 正式版）');if(!n)return;
+  const u=prompt('网址（APK的壳加载地址，一般填本网址）',SITE)||SITE;
+  const apps=JSON.parse(localStorage.getItem('myApps')||'[]');
+  apps.unshift({name:n,url:u,time:new Date().toLocaleString(),note:'手动添加',status:'已记录'});
+  localStorage.setItem('myApps',JSON.stringify(apps));renderApps();
+}
+function delApp(i){const a=JSON.parse(localStorage.getItem('myApps')||'[]');a.splice(i,1);localStorage.setItem('myApps',JSON.stringify(a));renderApps();}
+function repack(i){const a=JSON.parse(localStorage.getItem('myApps')||'[]')[i];if(a&&a.url)window.open('https://www.webintoapp.com/','_blank');}
+function exportApps(){
+  const list=JSON.parse(localStorage.getItem('myApps')||'[]');
+  const csv='名称,网址,时间,备注,状态\n'+list.map(a=>[a.name,a.url,a.time,a.note,a.status].map(x=>'"'+(x||'')+'"').join(',')).join('\n');
+  dl(csv,'我的App清单.csv','text/csv');
+}
+
+/* ============ 更新日志 ============ */
+function renderLog(){
+  const list=JSON.parse(localStorage.getItem('upLogs')||'[]');
+  const el=document.getElementById('logList');
+  el.innerHTML=list.length?list.map(l=>`<div class="app"><div class="t">${esc(l.v)} · ${esc(l.t)}</div><div class="m">${esc(l.n)}</div></div>`).join(''):'<div style="color:var(--sub);font-size:12px;text-align:center;padding:16px">暂无更新记录</div>';
+}
+function addLog(){
+  const t=document.getElementById('logTxt').value.trim();if(!t)return;
+  const list=JSON.parse(localStorage.getItem('upLogs')||'[]');
+  list.unshift({v:CUR_VER,t:new Date().toLocaleString(),n:t});
+  localStorage.setItem('upLogs',JSON.stringify(list));
+  document.getElementById('logTxt').value='';renderLog();toast('已发布更新说明');
+}
+
+/* ============ 工具 ============ */
+function esc(s){return(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function dl(txt,name,type){const b=new Blob([txt],{type:type||'text/plain'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();}
+function toast(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#0f1220;border:1px solid #2a2f4a;color:#e8eaf2;padding:9px 16px;border-radius:20px;font-size:12px;z-index:99';document.body.appendChild(d);setTimeout(()=>d.remove(),1800);}
+
+/* Tabs */
+document.querySelectorAll('.tabs .chip').forEach(c=>c.onclick=()=>{
+  document.querySelectorAll('.tabs .chip').forEach(x=>x.classList.remove('on'));
+  c.classList.add('on');
+  ['apps','log','set'].forEach(t=>document.getElementById('tab-'+t).style.display = c.dataset.tab===t?'block':'none');
+});
+
+renderApps();renderLog();
+
+/* SW 注册（PWA 自动更新核心） */
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  navigator.serviceWorker.register('sw.js').then(r=>{
+    r.addEventListener('updatefound',()=>{const n=r.installing;n&&n.addEventListener('statechange',()=>{if(n.state==='installed'&&navigator.serviceWorker.controller){document.getElementById('upBar').style.display='flex';document.getElementById('upVer').textContent='(页面已更新)';}});});
+    setInterval(()=>r.update(),3600000); // 每小时查一次
+  }).catch(()=>{});
+}
+</script>
+</body>
+</html>
